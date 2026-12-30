@@ -741,12 +741,27 @@ const buildReadingEdition = async (sourcePdf, language, mediaByPage = new Map())
     if (rawTextElements.filter(([, , rawText]) => isInternalPdfLink(rawText)).length >= 8) {
       let previous = null;
       let pendingNumber = null;
-      for (const [, textAttrs, rawText] of rawTextElements) {
+      for (const [index, [, textAttrs, rawText]] of rawTextElements.entries()) {
         const text = decodeXml(rawText).replace(/\s+/g, ' ').trim();
-        const href = attribute(rawText, 'href');
+        let href = attribute(rawText, 'href');
         const font = fontSpecs.get(attribute(textAttrs, 'font')) || { size: 14 };
         const entry = text.match(/^(\d{2})\s+(.+)$/u);
-        if (entry && href && isInternalPdfLink(rawText)) {
+        if (entry && !href && /<b>/iu.test(rawText)) {
+          // Older editions link the smaller description below some chapter
+          // titles. Use that real destination if it belongs to the same column.
+          const following = rawTextElements[index + 1];
+          if (following) {
+            const [, nextAttrs, nextText] = following;
+            const verticalGap = Number(attribute(nextAttrs, 'top')) - Number(attribute(textAttrs, 'top'));
+            const horizontalGap = Math.abs(Number(attribute(nextAttrs, 'left')) - Number(attribute(textAttrs, 'left')));
+            if (horizontalGap <= 5 && verticalGap > 0 && verticalGap <= 75
+                && /[·•]\s*\d{1,3}$/u.test(decodeXml(nextText).trim())
+                && isInternalPdfLink(nextText)) {
+              href = attribute(nextText, 'href');
+            }
+          }
+        }
+        if (entry && href && internalPdfPage(href) && !isExternalHref(href)) {
           previous = {
             number: entry[1],
             title: entry[2].trim(),
